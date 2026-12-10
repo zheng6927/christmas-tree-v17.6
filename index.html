@@ -105,6 +105,7 @@
   .pill:hover{border-color:rgba(220,240,255,.5);color:#fff;transform:translateY(-1px);}
   .pill.on{color:#0a1a14;background:linear-gradient(135deg,#9ff3c9,#f7dfae);border-color:transparent;font-weight:600;}
   .pill[disabled]{opacity:.45;cursor:default;transform:none;}
+  .pill.off{display:none;}
   .pill .ico{font-size:13px;line-height:1;}
 
   /* ---------- 引导层 ---------- */
@@ -128,6 +129,7 @@
   #intro .keys{display:flex;gap:clamp(14px,3vw,36px);flex-wrap:wrap;justify-content:center;margin-top:2px;}
   #intro .key{font-family:"Noto Serif SC",serif;font-size:11px;letter-spacing:.1em;color:rgba(200,222,255,.5);}
   #intro .key b{display:block;color:var(--gold);font-size:12.5px;font-weight:600;letter-spacing:.16em;margin-bottom:5px;}
+  .intro-note{color:rgba(247,223,174,.82);letter-spacing:.16em;}
 
   #startBtn{
     pointer-events:auto;cursor:pointer;
@@ -151,14 +153,16 @@
 
   /* ---------- toast ---------- */
   #toast{
-    position:fixed;left:50%;top:clamp(14px,3vh,34px);transform:translate(-50%,-14px);
+    position:fixed;right:clamp(12px,2vw,26px);top:clamp(14px,3vh,34px);
     z-index:30;padding:9px 18px;border-radius:999px;
     background:rgba(8,16,30,.86);border:1px solid rgba(180,215,255,.2);
     font-family:"Noto Serif SC",serif;font-size:11.5px;letter-spacing:.12em;
     color:rgba(226,240,255,.9);opacity:0;pointer-events:none;
-    transition:.35s ease;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis;
+    transition:.35s ease;white-space:nowrap;
+    max-width:min(88vw,520px);overflow:hidden;text-overflow:ellipsis;
+    transform:translateY(-12px);
   }
-  #toast.show{opacity:1;transform:translate(-50%,0);}
+  #toast.show{opacity:1;transform:translateY(0);}
 
   /* ---------- 加载 ---------- */
   #loader{
@@ -215,13 +219,16 @@
 </div>
 
 <div id="controls">
+  <button class="pill" id="btnPhoto"><span class="ico">📷</span><span>加照片</span></button>
+  <button class="pill off" id="btnClearPhoto"><span class="ico">✕</span><span>清空照片</span></button>
   <button class="pill" id="btnGesture"><span class="ico">✋</span><span>开启手势</span></button>
   <button class="pill" id="btnMusic"><span class="ico">♪</span><span>铃声</span></button>
 </div>
+<input type="file" id="photoInput" accept="image/*" multiple hidden />
 
 <div id="intro">
   <h2>用手，点亮一棵树</h2>
-  <p>移动手掌转动视角，捏合手指推近拉远<br />张开五指，抖落一场雪</p>
+  <p>移动手掌转动视角，捏合手指推近拉远<br />张开五指，抖落一场雪<br /><span class="intro-note">右下角「加照片」，能把自己的照片挂上树</span></p>
   <div class="keys">
     <div class="key"><b>左右移动</b>旋转</div>
     <div class="key"><b>上下移动</b>俯仰</div>
@@ -705,6 +712,207 @@ function updateSparks(dt){
 }
 
 /* ============================================================
+   5.5 照片挂饰
+   ============================================================ */
+const photoGroup = new THREE.Group();
+treeGroup.add(photoGroup);
+
+const PHOTO_KEY = 'xmas-photos-v1';
+const PHOTO_MAX = 12;
+const photoSprites = [];
+const _wp = new THREE.Vector3();
+
+const btnPhoto      = document.getElementById('btnPhoto');
+const btnClearPhoto = document.getElementById('btnClearPhoto');
+const photoInputEl  = document.getElementById('photoInput');
+
+function makePhotoTexture(img){
+  const S = 320;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const cx = S/2, cy = S*0.545, R = S*0.395;
+
+  // 顶部挂环
+  g.beginPath();
+  g.arc(cx, cy - R - S*0.052, S*0.038, 0, Math.PI*2);
+  g.lineWidth = Math.max(2, S*0.016);
+  g.strokeStyle = 'rgba(247,223,174,0.9)';
+  g.stroke();
+
+  // 照片（居中裁成圆）
+  g.save();
+  g.beginPath(); g.arc(cx, cy, R, 0, Math.PI*2); g.clip();
+  const ratio = Math.max((2*R)/img.width, (2*R)/img.height);
+  const w = img.width * ratio, h = img.height * ratio;
+  g.drawImage(img, cx - w/2, cy - h/2, w, h);
+  const vg = g.createRadialGradient(cx, cy, R*0.55, cx, cy, R);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.15)');
+  g.fillStyle = vg; g.fillRect(0, 0, S, S);
+  g.restore();
+
+  // 金边
+  g.beginPath(); g.arc(cx, cy, R, 0, Math.PI*2);
+  g.lineWidth = Math.max(2, S*0.021);
+  g.strokeStyle = 'rgba(255,226,168,0.98)';
+  g.stroke();
+
+  g.beginPath(); g.arc(cx, cy, R*1.055, 0, Math.PI*2);
+  g.lineWidth = Math.max(1, S*0.007);
+  g.strokeStyle = 'rgba(255,198,110,0.42)';
+  g.stroke();
+
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+
+function placePhotoSprite(sprite){
+  const i = photoSprites.length;
+  // 高度与角度都用黄金比散开，避免堆在一处
+  const tg = 0.14 + (((i * 0.6180339887) % 1) * 0.66);
+  const y  = T0 + tg * TREE_H;
+  const baseR = (TREE_R * Math.pow(1.0 - tg, 0.96) + 0.05) * 1.02;
+  const ang = i * 2.399963229728653 + 0.6;
+
+  sprite.userData = { phase: Math.random()*6.283, baseY: y, ang, baseR };
+  sprite.position.set(Math.cos(ang)*baseR, y, Math.sin(ang)*baseR);
+  sprite.scale.setScalar(1.52);
+  sprite.renderOrder = 12;
+
+  photoGroup.add(sprite);
+  photoSprites.push(sprite);
+}
+
+function addPhoto(img){
+  const tex = makePhotoTexture(img);
+  const mat = new THREE.SpriteMaterial({
+    map: tex, transparent:true, depthWrite:false, depthTest:false, opacity:1
+  });
+  const sp = new THREE.Sprite(mat);
+  placePhotoSprite(sp);
+  return sp;
+}
+
+/* 背面的照片自动变淡，避免"透视"穿帮 */
+function updatePhotos(t){
+  const n = photoSprites.length;
+  if(!n) return;
+  const cl = Math.hypot(camera.position.x, camera.position.z) || 1;
+  const cx = camera.position.x / cl, cz = camera.position.z / cl;
+
+  for(let i=0;i<n;i++){
+    const sp = photoSprites[i];
+    const u  = sp.userData;
+
+    const ang = u.ang + Math.sin(t*0.7 + u.phase) * 0.014;
+    sp.position.set(
+      Math.cos(ang) * u.baseR,
+      u.baseY + Math.sin(t*1.15 + u.phase) * 0.06,
+      Math.sin(ang) * u.baseR
+    );
+
+    sp.getWorldPosition(_wp);
+    const rl = Math.hypot(_wp.x, _wp.z) || 1;
+    const d  = (_wp.x/rl)*cx + (_wp.z/rl)*cz;
+    const k  = clamp((d + 0.18) / 0.55, 0, 1);
+    sp.material.opacity = 0.05 + 0.95 * (k*k*(3 - 2*k));
+  }
+}
+
+function refreshPhotoUI(){
+  const n = photoSprites.length;
+  btnPhoto.querySelector('span:last-child').textContent = n ? `照片 ${n}` : '加照片';
+  btnClearPhoto.classList.toggle('off', n === 0);
+}
+
+function loadImage(src){
+  return new Promise((res, rej)=>{
+    const img = new Image();
+    img.onload  = ()=>res(img);
+    img.onerror = rej;
+    img.src = src;
+  });
+}
+
+function shrinkToDataURL(img, max = 640, q = 0.72){
+  const s = Math.min(1, max / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * s));
+  const h = Math.max(1, Math.round(img.height * s));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d').drawImage(img, 0, 0, w, h);
+  return c.toDataURL('image/jpeg', q);
+}
+
+function readStore(){
+  try{
+    const raw = localStorage.getItem(PHOTO_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  }catch(_){ return []; }
+}
+
+btnPhoto.addEventListener('click', ()=>photoInputEl.click());
+
+photoInputEl.addEventListener('change', async e=>{
+  const files = Array.from(e.target.files || []).slice(0, PHOTO_MAX);
+  photoInputEl.value = '';
+  if(!files.length) return;
+
+  btnPhoto.disabled = true;
+  let added = 0;
+
+  for(const f of files){
+    if(photoSprites.length >= PHOTO_MAX){ toast(`最多挂 ${PHOTO_MAX} 张`); break; }
+    try{
+      const url = URL.createObjectURL(f);
+      const img = await loadImage(url);
+      addPhoto(img);
+      try{
+        const list = readStore();
+        list.push(shrinkToDataURL(img));
+        localStorage.setItem(PHOTO_KEY, JSON.stringify(list.slice(-PHOTO_MAX)));
+      }catch(_){}
+      URL.revokeObjectURL(url);
+      added++;
+    }catch(err){
+      console.warn('photo load failed', err);
+    }
+  }
+
+  btnPhoto.disabled = false;
+  refreshPhotoUI();
+  if(added) toast(`已挂上 ${added} 张照片`);
+});
+
+btnClearPhoto.addEventListener('click', ()=>{
+  for(const sp of photoSprites){
+    photoGroup.remove(sp);
+    if(sp.material.map) sp.material.map.dispose();
+    sp.material.dispose();
+  }
+  photoSprites.length = 0;
+  try{ localStorage.removeItem(PHOTO_KEY); }catch(_){}
+  refreshPhotoUI();
+  toast('照片已清空');
+});
+
+/* 恢复上次挂上的照片 */
+(async ()=>{
+  const list = readStore().slice(-PHOTO_MAX);
+  for(const src of list){
+    try{
+      const img = await loadImage(src);
+      addPhoto(img);
+    }catch(_){}
+  }
+  refreshPhotoUI();
+})();
+
+/* ============================================================
    6. 渲染循环
    ============================================================ */
 const clock = new THREE.Clock();
@@ -725,7 +933,10 @@ function animate(){
   treeSpin = lerp(treeSpin, treeSpinT, 0.06);
   treeGroup.rotation.y = t * 0.055 + treeSpin;
 
+  // 亮度
   globalBright = lerp(globalBright, globalBrightT, 0.08);
+
+  updatePhotos(t);
 
   foliage.material.uniforms.uTime.value = t;
   lights.material.uniforms.uTime.value  = t;
@@ -782,10 +993,10 @@ const skelCtx     = skelCanvas.getContext('2d');
 /* ============================================================
    8. 鼠标兜底
    ============================================================ */
-let dragging = false, lastX = 0, lastY = 0;
+let dragging = false, lastX = 0, lastY = 0, dragMoved = 0;
 
 canvas.addEventListener('pointerdown', e=>{
-  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  dragging = true; lastX = e.clientX; lastY = e.clientY; dragMoved = 0;
   try{ canvas.setPointerCapture(e.pointerId); }catch(_){}
 });
 canvas.addEventListener('pointerup', e=>{
@@ -796,6 +1007,7 @@ canvas.addEventListener('pointermove', e=>{
   if(!dragging) return;
   const dx = e.clientX - lastX, dy = e.clientY - lastY;
   lastX = e.clientX; lastY = e.clientY;
+  dragMoved += Math.abs(dx) + Math.abs(dy);
   if(!hand.active || !hand.present){
     cam.azT    += dx * 0.006;
     cam.polarT  = clamp(cam.polarT - dy * 0.004, 0.5, 1.62);
@@ -809,6 +1021,7 @@ canvas.addEventListener('wheel', e=>{
 }, { passive:false });
 
 canvas.addEventListener('click', e=>{
+  if(dragMoved > 8){ dragMoved = 0; return; }   // 拖动过就不要放烟花
   const nx = (e.clientX / W) * 2 - 1;
   const ny = -(e.clientY / H) * 2 + 1;
   const v = new THREE.Vector3(nx, ny, 0.5).unproject(camera);
