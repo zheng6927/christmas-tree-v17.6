@@ -198,6 +198,25 @@
   }
   #lbClose:hover{border-color:rgba(220,240,255,.55);color:#fff;transform:rotate(90deg);}
 
+  /* ---------- 手势选中的挂饰 ---------- */
+  #pickRing{
+    position:fixed;left:0;top:0;z-index:12;pointer-events:none;
+    border:2px dashed rgba(255,222,168,.95);border-radius:50%;
+    box-shadow:0 0 30px rgba(255,200,120,.35), inset 0 0 30px rgba(255,200,120,.12);
+    opacity:0;transition:opacity .18s ease;
+  }
+  #pickRing.on{opacity:1;animation:pickPulse 2.4s ease-in-out infinite;}
+  @keyframes pickPulse{
+    0%,100%{box-shadow:0 0 22px rgba(255,200,120,.26), inset 0 0 26px rgba(255,200,120,.10);}
+    50%{box-shadow:0 0 44px rgba(255,214,150,.55), inset 0 0 34px rgba(255,214,150,.18);}
+  }
+  #pickRing span{
+    position:absolute;top:100%;left:50%;transform:translate(-50%,8px);
+    padding:3px 10px;border-radius:10px;background:rgba(6,12,22,.62);
+    font-family:"Noto Serif SC",serif;font-size:10.5px;letter-spacing:.18em;
+    color:rgba(255,232,190,.95);white-space:nowrap;
+  }
+
   /* ---------- 加载 ---------- */
   #loader{
     position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;
@@ -263,7 +282,7 @@
 
 <div id="intro">
   <h2>用手，点亮一棵树</h2>
-  <p>移动手掌转动视角，捏合手指推近拉远<br />握拳整棵树散开，张开五指重新聚拢<br /><span class="intro-note">右下角「加照片」挂上自己的照片，点挂饰可以放大看</span></p>
+  <p>移动手掌转动视角，捏合手指推近拉远<br />把挂饰转到画面中央，捏一下手指就能放大<br />握拳整棵树散开，张开五指重新聚拢<br /><span class="intro-note">右下角「加照片」挂上自己的照片，点挂饰可以放大看</span></p>
   <div class="keys">
     <div class="key"><b>左右移动</b>旋转</div>
     <div class="key"><b>上下移动</b>俯仰</div>
@@ -275,10 +294,12 @@
   <button id="skipBtn">先随便看看 →</button>
 </div>
 
+<div id="pickRing"><span>捏合查看</span></div>
+
 <div id="lightbox">
   <img id="lbImg" alt="照片" />
   <button id="lbClose">✕</button>
-  <div id="lbHint">点任意处关闭</div>
+  <div id="lbHint">再捏一下手指 / 点任意处关闭</div>
 </div>
 
 <div id="toast"></div>
@@ -1019,6 +1040,62 @@ document.getElementById('lbClose').addEventListener('click', ev=>{
 });
 addEventListener('keydown', e=>{ if(e.key === 'Escape') closeLightbox(); });
 
+/* 手势状态（放在渲染循环之前声明，供 updatePickRing 使用） */
+const hand = {
+  active: false, present: false,
+  landmarker: null, video: null, stream: null,
+  palm: { x:0.5, y:0.5 },
+  palmSmooth: { x:0.5, y:0.5 },
+  pinch: 1, pinchSmooth: 1,
+  extended: 0, twoHandSpread: 0, indexUp: false,
+  pinchDown: false, lastPinchT: 0,
+  lastBurst: 0, lastSeen: 0
+};
+
+/* 画面中央最近的挂饰 → 高亮等待"捏合" */
+const pickEl = document.getElementById('pickRing');
+let pickSprite = null;
+const _pk = new THREE.Vector3();
+
+function updatePickRing(){
+  if(!hand.active || !hand.present || !photoSprites.length || lightbox.classList.contains('show') || explode > 0.35){
+    pickEl.classList.remove('on');
+    pickSprite = null;
+    return;
+  }
+  const cx = W * 0.5, cy = H * 0.5;
+  let best = null, bestD = Infinity;
+  const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+
+  for(let i=0;i<photoSprites.length;i++){
+    const sp = photoSprites[i];
+    if(!sp.visible || sp.material.opacity < 0.45) continue;
+    sp.getWorldPosition(_pk);
+    const dist = camera.position.distanceTo(_pk);
+    _pk.project(camera);
+    if(_pk.z > 1) continue;
+    const sx = (_pk.x * 0.5 + 0.5) * W;
+    const sy = (-_pk.y * 0.5 + 0.5) * H;
+    const d  = Math.hypot(sx - cx, sy - cy);
+    if(d < bestD){ bestD = d; best = { sp, sx, sy, dist }; }
+  }
+
+  if(!best || bestD > Math.min(W, H) * 0.34){
+    pickEl.classList.remove('on');
+    pickSprite = null;
+    return;
+  }
+
+  pickSprite = best.sp;
+  const px = best.sp.scale.y * H / (2 * best.dist * tanHalf);   // 挂饰在屏幕上的高度
+  const R  = clamp(px * 0.56, 40, 150);
+  const cyRing = best.sy + px * 0.045;   // 贴图里的照片圆心略低于精灵中心
+  pickEl.style.width  = (R * 2).toFixed(1) + 'px';
+  pickEl.style.height = (R * 2).toFixed(1) + 'px';
+  pickEl.style.transform = `translate3d(${(best.sx - R).toFixed(1)}px, ${(cyRing - R).toFixed(1)}px, 0)`;
+  pickEl.classList.add('on');
+}
+
 function syncExplodeBtn(){
   const on = explodeT > 0.5;
   btnExplode.querySelector('span:last-child').textContent = on ? '合拢' : '散开';
@@ -1063,6 +1140,7 @@ function animate(){
   glowMesh.material.opacity = 0.9 * (1 - explode);
 
   updatePhotos(t);
+  updatePickRing();
 
   foliage.material.uniforms.uTime.value = t;
   lights.material.uniforms.uTime.value  = t;
@@ -1180,16 +1258,6 @@ canvas.addEventListener('click', e=>{
 /* ============================================================
    9. 手势
    ============================================================ */
-const hand = {
-  active: false, present: false,
-  landmarker: null, video: null, stream: null,
-  palm: { x:0.5, y:0.5 },
-  palmSmooth: { x:0.5, y:0.5 },
-  pinch: 1, pinchSmooth: 1,
-  extended: 0, twoHandSpread: 0,
-  lastBurst: 0, lastSeen: 0
-};
-
 const HAND_CONNECTIONS = [
   [0,1],[1,2],[2,3],[3,4],
   [0,5],[5,6],[6,7],[7,8],
@@ -1277,6 +1345,7 @@ function processResults(res, now){
     const scale = Math.max(d2(lm[0], lm[9]), 1e-4);
     hand.pinch = clamp(d2(lm[4], lm[8]) / scale, 0, 2.2);
     hand.extended = countExtended(lm);
+    hand.indexUp = d2(lm[8], lm[0]) > d2(lm[6], lm[0]) * 1.12;
 
     if(res.landmarks.length > 1){
       const p2 = palmCenter(res.landmarks[1]);
@@ -1291,8 +1360,8 @@ function processResults(res, now){
       setGestureLabel('张开五指 · 收拢 + 落雪', true);
     } else if(hand.extended <= 1){
       setGestureLabel('握拳 · 整棵树散开', true);
-    } else if(hand.pinch < 0.42){
-      setGestureLabel('捏合 · 推近', true);
+    } else if(hand.pinch < 0.42 && hand.indexUp){
+      setGestureLabel(pickSprite ? '捏合 · 放大这张挂饰' : '捏合 · 推近', true);
     } else {
       setGestureLabel('手掌已锁定 · 移动转动视角', true);
     }
@@ -1322,8 +1391,20 @@ function applyGestures(now){
     cam.distT = lerp(cam.distT, lerp(29.0, 10.0, spreadN), 0.65);
   }
 
+  // 捏合（食指伸直才算）→ 放大选中的挂饰 / 关掉已放大的图
+  const pinching = hand.pinch < 0.42 && hand.indexUp;
+  if(pinching && !hand.pinchDown && now - hand.lastPinchT > 900){
+    hand.lastPinchT = now;
+    if(lightbox.classList.contains('show')){
+      closeLightbox();
+    } else if(pickSprite && pickSprite.userData.preview){
+      openLightbox(pickSprite.userData.preview);
+    }
+  }
+  hand.pinchDown = pinching;
+
   // 握拳 → 整棵树炸开；张开五指 → 重新聚拢
-  if(hand.extended <= 1){
+  if(hand.extended <= 1 && !pinching){
     if(explodeT < 0.5){ explodeT = 1; syncExplodeBtn(); }
   } else if(hand.extended >= 4){
     if(explodeT > 0.5){ explodeT = 0; syncExplodeBtn(); }
@@ -1585,6 +1666,18 @@ setTimeout(()=>{ burst(new THREE.Vector3(0, 1.2, 0), 260, 0.8); }, 1700);
 addEventListener('pagehide', ()=>{
   if(hand.stream) hand.stream.getTracks().forEach(t=>t.stop());
 });
+
+/* 调试入口：?debug 时暴露内部状态，便于自动化验收 */
+if(location.search.includes('debug')){
+  window.__xmas = {
+    hand, apply: applyGestures,
+    pick: ()=> pickSprite,
+    ringOn: ()=> pickEl.classList.contains('on'),
+    ringRect: ()=> { const r = pickEl.getBoundingClientRect(); return { x:r.x, y:r.y, w:r.width, h:r.height }; },
+    explodeT: ()=> explodeT,
+    lbOpen: ()=> lightbox.classList.contains('show')
+  };
+}
 </script>
 </body>
 </html>
