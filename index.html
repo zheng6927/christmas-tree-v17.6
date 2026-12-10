@@ -901,9 +901,10 @@ function updatePhotos(t){
     const rl = Math.hypot(_wp.x, _wp.z) || 1;
     const d  = (_wp.x/rl)*cx + (_wp.z/rl)*cz;
     const k  = clamp((d + 0.28) / 0.62, 0, 1);
-    const op = (0.30 + 0.70 * (k*k*(3 - 2*k))) * (1 - explode * 1.15);
-    sp.material.opacity = Math.max(0, op);
-    sp.visible = op > 0.03;   // 背面/散开时直接不画，避免残留暗影
+    // 散开一开始就快速淡出并隐藏，避免低透明度下留下暗影
+    const op = (0.30 + 0.70 * (k*k*(3 - 2*k))) * clamp(1 - explode * 4, 0, 1);
+    sp.material.opacity = op;
+    sp.visible = op > 0.03;
   }
 }
 
