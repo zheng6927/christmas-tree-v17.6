@@ -164,6 +164,40 @@
   }
   #toast.show{opacity:1;transform:translateY(0);}
 
+  /* ---------- 照片放大 ---------- */
+  #lightbox{
+    position:fixed;inset:0;z-index:35;display:flex;align-items:center;justify-content:center;
+    background:rgba(2,6,14,.88);
+    backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    opacity:0;pointer-events:none;transition:opacity .3s ease;
+    padding:6vh 6vw;
+  }
+  #lightbox.show{opacity:1;pointer-events:auto;}
+  #lbImg{
+    width:min(70vh,66vw);height:min(70vh,66vw);
+    object-fit:cover;
+    border-radius:50%;
+    border:5px solid rgba(255,226,168,.95);
+    box-shadow:0 0 90px rgba(255,200,120,.3), 0 26px 70px rgba(0,0,0,.62);
+    background:#0a1220;
+    transform:scale(.9);transition:transform .38s cubic-bezier(.2,.9,.2,1);
+  }
+  #lightbox.show #lbImg{transform:scale(1);}
+  #lbHint{
+    position:absolute;bottom:5vh;left:50%;transform:translateX(-50%);
+    font-family:"Noto Serif SC",serif;font-size:11px;letter-spacing:.24em;
+    color:rgba(210,228,255,.45);
+  }
+  #lbClose{
+    position:absolute;top:4vh;right:5vw;
+    width:38px;height:38px;border-radius:50%;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;
+    background:rgba(10,18,34,.7);border:1px solid rgba(180,215,255,.22);
+    color:rgba(228,240,255,.85);font-size:14px;
+    transition:.2s ease;
+  }
+  #lbClose:hover{border-color:rgba(220,240,255,.55);color:#fff;transform:rotate(90deg);}
+
   /* ---------- 加载 ---------- */
   #loader{
     position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;
@@ -221,6 +255,7 @@
 <div id="controls">
   <button class="pill" id="btnPhoto"><span class="ico">📷</span><span>加照片</span></button>
   <button class="pill off" id="btnClearPhoto"><span class="ico">✕</span><span>清空照片</span></button>
+  <button class="pill" id="btnExplode"><span class="ico">✧</span><span>散开</span></button>
   <button class="pill" id="btnGesture"><span class="ico">✋</span><span>开启手势</span></button>
   <button class="pill" id="btnMusic"><span class="ico">♪</span><span>铃声</span></button>
 </div>
@@ -228,15 +263,22 @@
 
 <div id="intro">
   <h2>用手，点亮一棵树</h2>
-  <p>移动手掌转动视角，捏合手指推近拉远<br />张开五指，抖落一场雪<br /><span class="intro-note">右下角「加照片」，能把自己的照片挂上树</span></p>
+  <p>移动手掌转动视角，捏合手指推近拉远<br />握拳整棵树散开，张开五指重新聚拢<br /><span class="intro-note">右下角「加照片」挂上自己的照片，点挂饰可以放大看</span></p>
   <div class="keys">
     <div class="key"><b>左右移动</b>旋转</div>
     <div class="key"><b>上下移动</b>俯仰</div>
     <div class="key"><b>捏合</b>缩放</div>
-    <div class="key"><b>张开五指</b>落雪</div>
+    <div class="key"><b>张开五指</b>收拢落雪</div>
+    <div class="key"><b>握拳</b>散开</div>
   </div>
   <button id="startBtn">开启摄像头</button>
   <button id="skipBtn">先随便看看 →</button>
+</div>
+
+<div id="lightbox">
+  <img id="lbImg" alt="照片" />
+  <button id="lbClose">✕</button>
+  <div id="lbHint">点任意处关闭</div>
 </div>
 
 <div id="toast"></div>
@@ -307,7 +349,9 @@ const POINT_VERT = /* glsl */`
   attribute float aSize;
   attribute float aPhase;
   attribute vec3  aColor;
+  attribute vec3  aDir;
   uniform float uTime;
+  uniform float uExplode;
   uniform float uPixelRatio;
   uniform float uSizeScale;
   uniform float uTwinkle;
@@ -319,6 +363,16 @@ const POINT_VERT = /* glsl */`
   void main(){
     vec3 p = position;
 
+    // 握拳 → 整棵树炸开
+    if(uExplode > 0.0005){
+      float k = uExplode * uExplode * (3.0 - 2.0 * uExplode);
+      p += aDir * (k * (2.0 + aPhase * 4.4));
+      p.x += sin(uTime * 0.9 + aPhase * 6.283) * k * 0.9;
+      p.y += cos(uTime * 1.1 + aPhase * 6.283) * k * 0.9;
+      p.z += sin(uTime * 0.8 + aPhase * 5.0)  * k * 0.9;
+    }
+
+    // 散开时粒子变小一点，读起来更像火星而不是雾
     float hN = clamp((p.y + 4.6) / 10.0, 0.0, 1.0);
     float sw  = sin(uTime * 0.72 + p.y * 0.55 + aPhase)       * uSway * (0.35 + hN);
     float sw2 = cos(uTime * 0.58 + p.y * 0.48 + aPhase * 1.3) * uSway * (0.30 + hN);
@@ -332,7 +386,7 @@ const POINT_VERT = /* glsl */`
     vAlpha = mix(1.0, 0.35 + tw * 0.65, uTwinkle) * uBright;
 
     float persp = 52.0 / max(-mv.z, 0.001);
-    gl_PointSize = aSize * uSizeScale * uPixelRatio * persp;
+    gl_PointSize = aSize * uSizeScale * uPixelRatio * persp * (1.0 - uExplode * 0.3);
 
     vColor = aColor;
   }
@@ -362,7 +416,8 @@ function makePointsMaterial({ twinkle=0, sway=0.06, bright=1, sizeScale=1 } = {}
       uSizeScale: { value: sizeScale },
       uTwinkle:   { value: twinkle },
       uSway:      { value: sway },
-      uBright:    { value: bright }
+      uBright:    { value: bright },
+      uExplode:   { value: 0 }
     },
     transparent: true,
     depthWrite: false,
@@ -391,6 +446,7 @@ function buildFoliage(){
   const col   = new Float32Array(n*3);
   const size  = new Float32Array(n);
   const phase = new Float32Array(n);
+  const dir   = new Float32Array(n*3);
 
   const cDeep = new THREE.Color('#0a3b2a');
   const cMid  = new THREE.Color('#1c8f5e');
@@ -432,6 +488,13 @@ function buildFoliage(){
 
     size[i]  = rnd(0.5, 1.5) * (0.7 + shell * 0.62);
     phase[i] = Math.random();
+
+    // 散开方向：从树心向外张开，保留树的轮廓
+    let dx = pos[i*3] + 0.05 + rnd(-0.3, 0.3);
+    let dy = pos[i*3+1] * 0.55 + rnd(-0.3, 0.3);
+    let dz = pos[i*3+2] + 0.05 + rnd(-0.3, 0.3);
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    dir[i*3] = dx/dl; dir[i*3+1] = dy/dl; dir[i*3+2] = dz/dl;
   }
 
   const g = new THREE.BufferGeometry();
@@ -439,6 +502,7 @@ function buildFoliage(){
   g.setAttribute('aColor',   new THREE.BufferAttribute(col, 3));
   g.setAttribute('aSize',    new THREE.BufferAttribute(size, 1));
   g.setAttribute('aPhase',   new THREE.BufferAttribute(phase, 1));
+  g.setAttribute('aDir',     new THREE.BufferAttribute(dir, 3));
 
   const m = makePointsMaterial({ twinkle:0.34, sway:0.075, bright:1, sizeScale:1.0 });
   const p = new THREE.Points(g, m);
@@ -455,6 +519,7 @@ function buildLights(){
   const col = new Float32Array(n*3);
   const size = new Float32Array(n);
   const phase = new Float32Array(n);
+  const dir   = new Float32Array(n*3);
 
   const palette = [
     new THREE.Color('#ffd48a'),
@@ -483,6 +548,12 @@ function buildLights(){
 
     size[i]  = rnd(1.6, 4.2);
     phase[i] = Math.random();
+
+    let dx = pos[i*3] + 0.05 + rnd(-0.25, 0.25);
+    let dy = pos[i*3+1] * 0.55 + rnd(-0.25, 0.25);
+    let dz = pos[i*3+2] + 0.05 + rnd(-0.25, 0.25);
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    dir[i*3] = dx/dl; dir[i*3+1] = dy/dl; dir[i*3+2] = dz/dl;
   }
 
   const g = new THREE.BufferGeometry();
@@ -490,6 +561,7 @@ function buildLights(){
   g.setAttribute('aColor',   new THREE.BufferAttribute(col, 3));
   g.setAttribute('aSize',    new THREE.BufferAttribute(size, 1));
   g.setAttribute('aPhase',   new THREE.BufferAttribute(phase, 1));
+  g.setAttribute('aDir',     new THREE.BufferAttribute(dir, 3));
 
   const m = makePointsMaterial({ twinkle:0.85, sway:0.075, bright:1, sizeScale:1.0 });
   const p = new THREE.Points(g, m);
@@ -620,6 +692,7 @@ const snowSpeeds = new Float32Array(SNOW_N);
   snowGeo.setAttribute('aColor',   new THREE.BufferAttribute(col,3));
   snowGeo.setAttribute('aSize',    new THREE.BufferAttribute(size,1));
   snowGeo.setAttribute('aPhase',   new THREE.BufferAttribute(phase,1));
+  snowGeo.setAttribute('aDir',     new THREE.BufferAttribute(new Float32Array(SNOW_N*3), 3));
 }
 const snowMat = makePointsMaterial({ twinkle:0.25, sway:0.0, bright:0.72, sizeScale:1 });
 const snow = new THREE.Points(snowGeo, snowMat);
@@ -642,6 +715,7 @@ sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos,3));
 sparkGeo.setAttribute('aColor',   new THREE.BufferAttribute(sparkCol,3));
 sparkGeo.setAttribute('aSize',    new THREE.BufferAttribute(sparkSize,1));
 sparkGeo.setAttribute('aPhase',   new THREE.BufferAttribute(sparkPhase,1));
+sparkGeo.setAttribute('aDir',     new THREE.BufferAttribute(new Float32Array(SPARK_N*3), 3));
 const sparkMat = makePointsMaterial({ twinkle:0.15, sway:0.0, bright:1, sizeScale:1 });
 const sparks = new THREE.Points(sparkGeo, sparkMat);
 sparks.frustumCulled = false;
@@ -710,6 +784,9 @@ function updateSparks(dt){
     sparkGeo.attributes.aSize.needsUpdate    = true;
   }
 }
+
+/* ---- 散开状态（握拳触发） ---- */
+let explode = 0, explodeT = 0;
 
 /* ============================================================
    5.5 照片挂饰
@@ -790,13 +867,15 @@ function placePhotoSprite(sprite){
   photoSprites.push(sprite);
 }
 
-function addPhoto(img){
+function addPhoto(img, previewSrc){
   const tex = makePhotoTexture(img);
   const mat = new THREE.SpriteMaterial({
     map: tex, transparent:true, depthWrite:false, depthTest:false, opacity:1
   });
   const sp = new THREE.Sprite(mat);
   placePhotoSprite(sp);
+  // 放大查看用的大图（优先用原文件，刷新后回落到缓存图）
+  sp.userData.preview = previewSrc || shrinkToDataURL(img, 1280, 0.9);
   return sp;
 }
 
@@ -822,7 +901,7 @@ function updatePhotos(t){
     const rl = Math.hypot(_wp.x, _wp.z) || 1;
     const d  = (_wp.x/rl)*cx + (_wp.z/rl)*cz;
     const k  = clamp((d + 0.28) / 0.62, 0, 1);
-    sp.material.opacity = 0.05 + 0.95 * (k*k*(3 - 2*k));
+    sp.material.opacity = (0.05 + 0.95 * (k*k*(3 - 2*k))) * (1 - explode * 0.96);
   }
 }
 
@@ -874,7 +953,7 @@ photoInputEl.addEventListener('change', async e=>{
     try{
       const url = URL.createObjectURL(f);
       const img = await loadImage(url);
-      addPhoto(img);
+      addPhoto(img, shrinkToDataURL(img, 1280, 0.88));
       try{
         const list = readStore();
         list.push(shrinkToDataURL(img));
@@ -910,11 +989,45 @@ btnClearPhoto.addEventListener('click', ()=>{
   for(const src of list){
     try{
       const img = await loadImage(src);
-      addPhoto(img);
+      addPhoto(img, src);
     }catch(_){}
   }
   refreshPhotoUI();
 })();
+
+/* ============================================================
+   5.6 点击挂饰放大 / 散开开关
+   ============================================================ */
+const lightbox = document.getElementById('lightbox');
+const lbImg    = document.getElementById('lbImg');
+const btnExplode = document.getElementById('btnExplode');
+
+function openLightbox(src){
+  if(!src) return;
+  lbImg.src = src;
+  lightbox.classList.add('show');
+}
+function closeLightbox(){ lightbox.classList.remove('show'); }
+
+lightbox.addEventListener('click', closeLightbox);
+document.getElementById('lbClose').addEventListener('click', ev=>{
+  ev.stopPropagation();
+  closeLightbox();
+});
+addEventListener('keydown', e=>{ if(e.key === 'Escape') closeLightbox(); });
+
+function syncExplodeBtn(){
+  const on = explodeT > 0.5;
+  btnExplode.querySelector('span:last-child').textContent = on ? '合拢' : '散开';
+  btnExplode.querySelector('.ico').textContent = on ? '✦' : '✧';
+  btnExplode.classList.toggle('on', on);
+}
+
+btnExplode.addEventListener('click', ()=>{
+  explodeT = explodeT > 0.5 ? 0 : 1;
+  syncExplodeBtn();
+  if(explodeT > 0.5) burst(new THREE.Vector3(0, TREE_H * 0.1, 0), 380, 1.2);
+});
 
 /* ============================================================
    6. 渲染循环
@@ -939,6 +1052,12 @@ function animate(){
 
   // 亮度
   globalBright = lerp(globalBright, globalBrightT, 0.08);
+
+  // 散开 / 聚拢（按时间缓动，避免帧率影响）
+  explode = lerp(explode, explodeT, 1 - Math.exp(-(explodeT > explode ? 5.0 : 3.4) * dt));
+  foliage.material.uniforms.uExplode.value = explode;
+  lights.material.uniforms.uExplode.value  = explode;
+  glowMesh.material.opacity = 0.9 * (1 - explode);
 
   updatePhotos(t);
 
@@ -1024,8 +1143,28 @@ canvas.addEventListener('wheel', e=>{
   }
 }, { passive:false });
 
+const raycaster = new THREE.Raycaster();
+const _ndc = new THREE.Vector2();
+
 canvas.addEventListener('click', e=>{
   if(dragMoved > 8){ dragMoved = 0; return; }   // 拖动过就不要放烟花
+
+  // 先看看有没有点到照片挂饰
+  _ndc.x = (e.clientX / W) * 2 - 1;
+  _ndc.y = -(e.clientY / H) * 2 + 1;
+  raycaster.setFromCamera(_ndc, camera);
+
+  if(photoSprites.length){
+    const hits = raycaster.intersectObjects(photoSprites, false);
+    if(hits.length){
+      const sp = hits[0].object;
+      if(sp.material.opacity > 0.35 && sp.userData.preview){
+        openLightbox(sp.userData.preview);
+        return;
+      }
+    }
+  }
+
   const nx = (e.clientX / W) * 2 - 1;
   const ny = -(e.clientY / H) * 2 + 1;
   const v = new THREE.Vector3(nx, ny, 0.5).unproject(camera);
@@ -1146,9 +1285,9 @@ function processResults(res, now){
     drawSkeleton(lm);
 
     if(hand.extended >= 4){
-      setGestureLabel('张开五指 · 落雪', true);
+      setGestureLabel('张开五指 · 收拢 + 落雪', true);
     } else if(hand.extended <= 1){
-      setGestureLabel('握拳 · 降低亮度', true);
+      setGestureLabel('握拳 · 整棵树散开', true);
     } else if(hand.pinch < 0.42){
       setGestureLabel('捏合 · 推近', true);
     } else {
@@ -1180,13 +1319,14 @@ function applyGestures(now){
     cam.distT = lerp(cam.distT, lerp(29.0, 10.0, spreadN), 0.65);
   }
 
+  // 握拳 → 整棵树炸开；张开五指 → 重新聚拢
   if(hand.extended <= 1){
-    globalBrightT = 0.42;
+    if(explodeT < 0.5){ explodeT = 1; syncExplodeBtn(); }
   } else if(hand.extended >= 4){
-    globalBrightT = 1.45;
-  } else {
-    globalBrightT = 1.0;
+    if(explodeT > 0.5){ explodeT = 0; syncExplodeBtn(); }
   }
+
+  globalBrightT = (explodeT > 0.5) ? 1.25 : (hand.extended >= 4 ? 1.4 : 1.0);
 
   if(hand.extended >= 4 && now - hand.lastBurst > 950){
     hand.lastBurst = now;
