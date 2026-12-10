@@ -775,7 +775,11 @@ function placePhotoSprite(sprite){
   const tg = 0.14 + (((i * 0.6180339887) % 1) * 0.66);
   const y  = T0 + tg * TREE_H;
   const baseR = (TREE_R * Math.pow(1.0 - tg, 0.96) + 0.05) * 1.02;
-  const ang = i * 2.399963229728653 + 0.6;
+  // 前 4 张优先放在正对镜头的半边，保证一进来就能看见
+  const FRONT_ANG = [1.16, 1.98, 1.50, 0.80];
+  const ang = (i < FRONT_ANG.length)
+    ? FRONT_ANG[i]
+    : i * 2.399963229728653 + 0.6;
 
   sprite.userData = { phase: Math.random()*6.283, baseY: y, ang, baseR };
   sprite.position.set(Math.cos(ang)*baseR, y, Math.sin(ang)*baseR);
@@ -817,7 +821,7 @@ function updatePhotos(t){
     sp.getWorldPosition(_wp);
     const rl = Math.hypot(_wp.x, _wp.z) || 1;
     const d  = (_wp.x/rl)*cx + (_wp.z/rl)*cz;
-    const k  = clamp((d + 0.18) / 0.55, 0, 1);
+    const k  = clamp((d + 0.28) / 0.62, 0, 1);
     sp.material.opacity = 0.05 + 0.95 * (k*k*(3 - 2*k));
   }
 }
@@ -931,7 +935,7 @@ function animate(){
   updateCamera();
 
   treeSpin = lerp(treeSpin, treeSpinT, 0.06);
-  treeGroup.rotation.y = t * 0.055 + treeSpin;
+  treeGroup.rotation.y = t * 0.072 + treeSpin;
 
   // 亮度
   globalBright = lerp(globalBright, globalBrightT, 0.08);
