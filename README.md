@@ -1,11 +1,49 @@
-# Christmas Tree v17.6
+# Christmas Tree · 手势控制粒子圣诞树
 
-一个单文件 HTML 圣诞树页面：Canvas 粒子树体、螺旋彩灯、飘雪、树顶星、点击放烟花、内置铃声。
+用 **Three.js** 粒子系统 + **MediaPipe Hands** 手部追踪做的圣诞树，打开网页挥挥手就能转动视角。
 
-## 预览
+在线预览：<https://zheng6927.github.io/christmas-tree-v17.6/>
 
-https://zheng6927.github.io/christmas-tree-v17.6/
+## 交互
 
-## 使用
+| 操作 | 效果 |
+| --- | --- |
+| 手掌左右移动 | 旋转视角（方位角） |
+| 手掌上下移动 | 调整俯仰 |
+| 拇指与食指捏合 | 推近 / 拉远 |
+| 双手张开 | 进一步缩放 |
+| 张开五指 | 抖落一场雪 + 粒子爆散 |
+| 握拳 | 压暗灯光 |
+| 鼠标拖动 / 滚轮 | 无摄像头时的兜底控制 |
+| 点击画面 | 小型烟花 |
 
-直接用浏览器打开 `index.html` 即可，无需任何依赖或构建步骤。
+## 技术
+
+- **Three.js 0.169**：自定义 GLSL 着色器粒子，加法混合（`AdditiveBlending`），一个 `Points` 承载约 2–4.6 万片叶簇，另有 780 颗螺旋彩灯、2600 片雪、2200 个爆散火花。
+- **MediaPipe Tasks Vision 0.10.14**：`HandLandmarker`，`VIDEO` 模式，双手、GPU 优先（失败回退 CPU），检测节流到约 24fps。
+- **依赖全部自托管**在 `vendor/`，不依赖运行时 CDN。
+- 摄像头需要 HTTPS（GitHub Pages 已满足）。
+
+## 目录
+
+```
+index.html          Three.js + MediaPipe 版本（当前上线版）
+legacy.html         最初的 Canvas 2D 单文件版本（存档）
+vendor/             three.module.js / vision_bundle.mjs / wasm / 手部模型
+.nojekyll           关闭 GitHub Pages 的 Jekyll 处理
+```
+
+## 本地运行
+
+ES Module + importmap 需要 HTTP 环境，直接双击打开会因 CORS 失败：
+
+```bash
+python3 -m http.server 8000
+# 打开 http://localhost:8000
+```
+
+`localhost` 属于安全上下文，摄像头可以正常调用。
+
+## 性能说明
+
+手势模型约 15MB（wasm + 模型），只在点击「开启摄像头 / 开启手势」时按需加载，首屏只加载 Three.js。手机端会自动降低粒子数量。
